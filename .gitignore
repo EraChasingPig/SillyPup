@@ -1,15 +1,25 @@
-# 依赖
-node_modules/
+# Rust / Cargo 构建产物
+/target/
+*.pdb
+*.ilk
+*.exp
+*.lib
+*.rlib
+**/*.rs.bk
 
-# 构建产物
-out/
-dist/
-release/
+# 本地发布副本（各版本打包出来的 exe）
+/release/
 
-# 日志
+# Python 工具（tools/atlas.py）的运行痕迹
+__pycache__/
+*.py[cod]
+.venv/
+
+# 日志与临时文件
 *.log
-npm-debug.log*
-yarn-error.log*
+*.tmp
+*.bak
+/plan.md
 
 # 编辑器与系统
 .vscode/*
@@ -19,7 +29,7 @@ yarn-error.log*
 Thumbs.db
 desktop.ini
 
-# 本地环境变量
+# 本地环境变量与交接笔记
 .env
 .env.local
 HANDOFF.md
