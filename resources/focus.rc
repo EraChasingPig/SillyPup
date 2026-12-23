@@ -1,0 +1,11 @@
+// Native modeless minutes prompt. Strings are assigned via SetWindowTextW.
+200 DIALOGEX 0, 0, 190, 78
+STYLE 0x80C808C0
+CAPTION "SillyPup"
+FONT 10, "Microsoft YaHei UI"
+BEGIN
+    LTEXT "", 101, 12, 13, 110, 16
+    EDITTEXT 100, 125, 10, 52, 17, 0x2001
+    DEFPUSHBUTTON "", 1, 63, 46, 54, 20
+    PUSHBUTTON "", 2, 123, 46, 54, 20
+END
