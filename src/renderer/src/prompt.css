@@ -35,7 +35,14 @@ body {
   font-size: 14px;
   font-weight: 600;
   color: #6b4423;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+}
+
+.prompt-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #9a7a5c;
+  margin: 8px 0 4px;
 }
 
 .prompt-row {
@@ -79,8 +86,55 @@ body {
   color: #9a7a5c;
 }
 
+/* 专注内容输入框：普通字体，避免等宽字体显示中文不自然 */
+.prompt-text {
+  font-family: 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+}
+
+.prompt-select {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #6b4423;
+  background: #fffdfa;
+  border: 1px solid #f0c89a;
+  border-radius: 10px;
+  outline: none;
+}
+
+.prompt-select:focus {
+  border-color: #ff9f43;
+  box-shadow: 0 0 0 3px rgba(255, 159, 67, 0.18);
+}
+
+.prompt-icon-btn {
+  width: 34px;
+  height: 34px;
+  flex: none;
+  font-size: 18px;
+  line-height: 1;
+  color: #6b4423;
+  background: #fffdfa;
+  border: 1px solid #f0c89a;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.prompt-icon-btn:hover:not(:disabled) {
+  background: rgba(255, 200, 150, 0.35);
+}
+
+.prompt-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .prompt-hint {
-  margin-top: 6px;
+  margin-top: 8px;
   min-height: 16px;
   font-size: 11px;
   color: #a9907a;

@@ -28,6 +28,9 @@ export interface TrayHooks {
   isMemoPinned: () => boolean
   setMemoVisible: (on: boolean) => void
   setMemoPinned: (on: boolean) => void
+  /** 导出专注记录为 txt */
+  exportFocus: () => void
+  hasFocusRecords: () => boolean
 }
 
 export interface TrayHandle {
@@ -95,6 +98,11 @@ export function createTray(win: BrowserWindow, config: AppConfig, hooks: TrayHoo
       { label: '向上跳一层', click: () => hooks.onLocomotion('jump-up') },
       { label: '向下跳一层', click: () => hooks.onLocomotion('jump-down') },
       { type: 'separator' },
+      {
+        label: '导出专注记录…',
+        enabled: hooks.hasFocusRecords(),
+        click: () => hooks.exportFocus()
+      },
       {
         label: '复制诊断信息',
         click: () => {

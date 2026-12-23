@@ -132,10 +132,14 @@ export const IPC_CHANNELS = {
   POMODORO_TICK: 'pomodoro:tick',
   /** 主进程 → 渲染层：番茄钟结束 */
   POMODORO_DONE: 'pomodoro:done',
-  /** 自定义时长输入窗口：确认 */
+  /** 开始专注弹窗：确认（时长 + 专注内容） */
   PROMPT_SUBMIT: 'prompt:submit',
-  /** 自定义时长输入窗口：取消 */
+  /** 开始专注弹窗：取消 */
   PROMPT_CANCEL: 'prompt:cancel',
+  /** 开始专注弹窗：读取快捷选项列表 */
+  FOCUS_GET_SHORTCUTS: 'focus:get-shortcuts',
+  /** 开始专注弹窗：保存快捷选项列表（返回规范化后的列表） */
+  FOCUS_SET_SHORTCUTS: 'focus:set-shortcuts',
   /** 主进程 → 渲染层：Focus 模式与按键气泡开关状态 */
   FOCUS_STATE: 'pet:focus-state',
   /** 主进程 → 渲染层：全局按键（用于气泡显示） */
@@ -225,6 +229,36 @@ export interface PomodoroTick {
 /** 自定义时长的合法范围（分钟） */
 export const POMODORO_MIN_MINUTES = 1
 export const POMODORO_MAX_MINUTES = 999
+
+/** 开始专注弹窗提交结果 */
+export interface FocusPromptResult {
+  minutes: number
+  content: string
+}
+
+/** 专注内容留空时的默认值 */
+export const FOCUS_UNKNOWN_CONTENT = '未知'
+/** 专注内容最大长度 */
+export const FOCUS_CONTENT_MAX_LEN = 100
+/** 快捷选项数量上限与单项长度上限 */
+export const FOCUS_SHORTCUT_MAX_COUNT = 50
+export const FOCUS_SHORTCUT_MAX_LEN = 40
+
+/** 一条专注记录（保存在 userData/focus.json） */
+export interface FocusRecord {
+  id: string
+  /** 专注内容；未填写时为「未知」 */
+  content: string
+  /** 开始 / 结束时间（毫秒时间戳，展示时按本地时间格式化） */
+  startedAt: number
+  endedAt: number
+  /** 实际专注时长（毫秒）；提前结束时为实际经过时间 */
+  durationMs: number
+  /** 预设专注时长（分钟） */
+  plannedMinutes: number
+  /** 是否走完预设时长；false 表示提前结束 */
+  completed: boolean
+}
 
 /** Focus 模式的开关集合，由主进程在启动与菜单切换时下发 */
 export interface FocusState {

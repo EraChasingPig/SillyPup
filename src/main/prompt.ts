@@ -1,30 +1,34 @@
 import { BrowserWindow, ipcMain, screen } from 'electron'
 import { join } from 'path'
 import { IPC_CHANNELS } from '../shared/types'
+import type { FocusPromptResult } from '../shared/types'
 
 let current: BrowserWindow | null = null
 
 /**
- * 自定义时长输入窗口。
+ * 「开始专注」弹窗：填写时长、专注内容并选择/维护快捷选项。
  * 原生菜单只能做选项，输入需要独立窗口：可聚焦、无边框、圆角卡片样式。
  * 返回 null 表示用户取消（含直接关窗、按 Esc）。
  */
-export function promptMinutes(anchor: BrowserWindow, initial: number): Promise<number | null> {
-  // 同一时刻只允许一个输入窗口，避免重复点击叠出多个
+export function promptFocus(
+  anchor: BrowserWindow,
+  initialMinutes: number
+): Promise<FocusPromptResult | null> {
+  // 同一时刻只允许一个弹窗，避免重复点击叠出多个
   if (current && !current.isDestroyed()) {
     current.focus()
     return Promise.resolve(null)
   }
 
-  return new Promise<number | null>((resolve) => {
+  return new Promise<FocusPromptResult | null>((resolve) => {
     const anchorBounds = anchor.getBounds()
     const display = screen.getDisplayNearestPoint({
       x: anchorBounds.x + anchorBounds.width / 2,
       y: anchorBounds.y + anchorBounds.height / 2
     })
     const wa = display.workArea
-    const width = 320
-    const height = 186
+    const width = 360
+    const height = 356
 
     const win = new BrowserWindow({
       width,
@@ -50,7 +54,7 @@ export function promptMinutes(anchor: BrowserWindow, initial: number): Promise<n
     win.setAlwaysOnTop(true, 'screen-saver')
 
     let finished = false
-    const finish = (value: number | null): void => {
+    const finish = (value: FocusPromptResult | null): void => {
       if (finished) return
       finished = true
       ipcMain.removeListener(IPC_CHANNELS.PROMPT_SUBMIT, onSubmit)
@@ -60,7 +64,11 @@ export function promptMinutes(anchor: BrowserWindow, initial: number): Promise<n
       resolve(value)
     }
 
-    const onSubmit = (_e: Electron.IpcMainEvent, minutes: number): void => finish(minutes)
+    const onSubmit = (_e: Electron.IpcMainEvent, result: FocusPromptResult): void => {
+      if (!result || typeof result !== 'object') return
+      if (typeof result.minutes !== 'number' || typeof result.content !== 'string') return
+      finish({ minutes: result.minutes, content: result.content })
+    }
     const onCancel = (): void => finish(null)
 
     ipcMain.on(IPC_CHANNELS.PROMPT_SUBMIT, onSubmit)
@@ -78,8 +86,10 @@ export function promptMinutes(anchor: BrowserWindow, initial: number): Promise<n
 
     const devUrl = process.env['ELECTRON_RENDERER_URL']
     const loaded = devUrl
-      ? win.loadURL(`${devUrl}/prompt.html?initial=${initial}`)
-      : win.loadFile(join(__dirname, '../renderer/prompt.html'), { query: { initial: String(initial) } })
+      ? win.loadURL(`${devUrl}/prompt.html?initial=${initialMinutes}`)
+      : win.loadFile(join(__dirname, '../renderer/prompt.html'), {
+          query: { initial: String(initialMinutes) }
+        })
 
     void loaded.then(() => {
       if (win.isDestroyed()) return

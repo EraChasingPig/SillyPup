@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '../shared/types'
 import type {
   ApplePos,
   CursorPayload,
+  FocusPromptResult,
   FocusState,
   HitMask,
   JumpMovePlan,
@@ -55,14 +56,24 @@ const api = {
     }
   },
 
-  /** 自定义时长窗口：提交（分钟） */
-  submitPrompt: (minutes: number): void => {
-    ipcRenderer.send(IPC_CHANNELS.PROMPT_SUBMIT, minutes)
+  /** 开始专注弹窗：提交（时长 + 专注内容） */
+  submitPrompt: (result: FocusPromptResult): void => {
+    ipcRenderer.send(IPC_CHANNELS.PROMPT_SUBMIT, result)
   },
 
-  /** 自定义时长窗口：取消 */
+  /** 开始专注弹窗：取消 */
   cancelPrompt: (): void => {
     ipcRenderer.send(IPC_CHANNELS.PROMPT_CANCEL)
+  },
+
+  /** 开始专注弹窗：读取快捷选项列表 */
+  getFocusShortcuts: (): Promise<string[]> => {
+    return ipcRenderer.invoke(IPC_CHANNELS.FOCUS_GET_SHORTCUTS) as Promise<string[]>
+  },
+
+  /** 开始专注弹窗：保存快捷选项列表，返回规范化后的结果 */
+  setFocusShortcuts: (list: string[]): Promise<string[]> => {
+    return ipcRenderer.invoke(IPC_CHANNELS.FOCUS_SET_SHORTCUTS, list) as Promise<string[]>
   },
 
   /** 主进程 → 渲染层：Focus 模式与按键气泡开关 */

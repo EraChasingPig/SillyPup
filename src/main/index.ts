@@ -14,7 +14,14 @@ import { PomodoroService } from './pomodoro'
 import { BubbleWindow } from './bubble'
 import { AppleWindow } from './appleWindow'
 import { popupContextMenu } from './contextMenu'
-import { promptMinutes } from './prompt'
+import { promptFocus } from './prompt'
+import {
+  formatDuration,
+  getFocusRecordCount,
+  getFocusShortcuts,
+  setFocusShortcuts
+} from './focusStore'
+import { exportFocusTxt } from './focusExport'
 import { startKeyPoller } from './keyPoller'
 import { startCursorPoller } from './cursorPoller'
 import { createMover } from './mover'
@@ -183,6 +190,17 @@ if (!gotLock) {
     screen.on('display-removed', () => handleDisplayChange('removed'))
     screen.on('display-metrics-changed', () => handleDisplayChange('metrics-changed'))
 
+    /** 导出专注记录为 txt；成功后用气泡提示保存路径 */
+    const runExportFocus = async (): Promise<void> => {
+      try {
+        const filePath = await exportFocusTxt(petWindow)
+        if (filePath) bubble.show(petWindow, `已导出到：${filePath}`)
+      } catch (err) {
+        logError('export focus records failed', err)
+        bubble.show(petWindow, '导出失败，详情见日志')
+      }
+    }
+
     const trayHandle = createTray(petWindow, config, {
       onLocomotion: (cmd) => {
         petWindow.webContents.send(IPC_CHANNELS.LOCOMOTION, cmd)
@@ -191,7 +209,11 @@ if (!gotLock) {
       isMemoVisible: () => memo.isShown,
       isMemoPinned: () => memo.isPinned,
       setMemoVisible,
-      setMemoPinned
+      setMemoPinned,
+      hasFocusRecords: () => getFocusRecordCount() > 0,
+      exportFocus: () => {
+        void runExportFocus()
+      }
     })
     tray = trayHandle.tray
     refreshTrayMenu = trayHandle.refresh
@@ -200,10 +222,14 @@ if (!gotLock) {
       onTick: (remainMs, running) => {
         petWindow.webContents.send(IPC_CHANNELS.POMODORO_TICK, { remainMs, running })
       },
-      onDone: () => {
-        logInfo('pomodoro done')
+      onDone: (record) => {
+        logInfo(
+          'pomodoro done',
+          JSON.stringify({ content: record.content, durationMs: record.durationMs })
+        )
         petWindow.webContents.send(IPC_CHANNELS.POMODORO_DONE)
         bubble.show(petWindow, '时间到咯，休息两分钟吧')
+        refreshTrayMenu?.()
       }
     })
     pomodoro = service
@@ -237,21 +263,38 @@ if (!gotLock) {
       (e: PetInputEvent) => petWindow.webContents.send(IPC_CHANNELS.INPUT, e),
       (local) => {
         popupContextMenu(petWindow, local, {
-          defaultMinutes: config.pomodoroMinutes,
           isRunning: () => service.running,
-          start: (minutes) => service.start(minutes),
-          stop: () => service.stop(),
-          promptCustom: () => {
-            // 输入时长期间暂停按键轮询，避免把自己敲的数字弹成气泡
+          activeContent: () => service.activeContent,
+          startFocus: () => {
+            if (service.running) return
+            // 输入内容期间暂停按键轮询，避免把自己敲的字弹成气泡
             keyPoller.setEnabled(false)
-            void promptMinutes(petWindow, config.pomodoroMinutes).then((minutes) => {
+            void promptFocus(petWindow, config.pomodoroMinutes).then((result) => {
               keyPoller.setEnabled(true)
-              if (minutes === null) return
-              config.pomodoroMinutes = minutes
+              if (!result) return
+              config.pomodoroMinutes = result.minutes
               saveConfig(config)
-              service.start(minutes)
+              service.start(result.minutes, result.content)
+              refreshTrayMenu?.()
             })
           },
+          stopFocus: () => {
+            const record = service.stop()
+            if (!record) return
+            logInfo(
+              'pomodoro stopped early',
+              JSON.stringify({ content: record.content, durationMs: record.durationMs })
+            )
+            bubble.show(
+              petWindow,
+              `已记录本次专注 ${formatDuration(record.durationMs)}（提前结束）`
+            )
+            refreshTrayMenu?.()
+          },
+          exportFocus: () => {
+            void runExportFocus()
+          },
+          hasFocusRecords: () => getFocusRecordCount() > 0,
           keyBubble: focusState.keyBubble,
           showState: focusState.showState,
           setKeyBubble: (on) => {
@@ -354,6 +397,12 @@ if (!gotLock) {
       memo.fitPinnedHeight(height)
     })
 
+    // 专注快捷选项：弹窗读取与增删后保存（保存在 userData/focus.json）
+    ipcMain.handle(IPC_CHANNELS.FOCUS_GET_SHORTCUTS, () => getFocusShortcuts())
+    ipcMain.handle(IPC_CHANNELS.FOCUS_SET_SHORTCUTS, (_event, list: unknown) =>
+      setFocusShortcuts(list)
+    )
+
     // 启动恢复：上次开着备忘录就按原样恢复（位置、尺寸、固定态都在 memo.json 里）
     if (memo.enabled) {
       memo.setVisible(true)
@@ -386,6 +435,8 @@ if (!gotLock) {
     stopTopmostWatchdog?.()
     mover?.dispose()
     jumpMover?.dispose()
+    // 专注运行中退出程序：按实际经过时长记为一次提前结束并落盘
+    pomodoro?.stop()
     pomodoro?.dispose()
     bubble.dispose()
     appleWindow?.dispose()

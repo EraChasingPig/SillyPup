@@ -3,12 +3,16 @@ import type { MenuItemConstructorOptions } from 'electron'
 import type { Point } from '../shared/types'
 
 export interface ContextMenuDeps {
-  defaultMinutes: number
   isRunning: () => boolean
-  start: (minutes: number) => void
-  stop: () => void
-  /** 打开键盘输入窗口，自定义 1~999 分钟的时长 */
-  promptCustom: () => void
+  /** 当前专注内容（未运行时为空串），用于显示「专注中：xxx」 */
+  activeContent: () => string
+  /** 打开「开始专注」弹窗（填写时长与专注内容、管理快捷选项） */
+  startFocus: () => void
+  /** 停止专注：按实际时长记为提前结束 */
+  stopFocus: () => void
+  /** 导出专注记录为 txt */
+  exportFocus: () => void
+  hasFocusRecords: () => boolean
   /** 当前按键气泡开关状态 */
   keyBubble: boolean
   /** 当前状态标注开关状态 */
@@ -39,19 +43,28 @@ export function popupContextMenu(
   at: Point,
   deps: ContextMenuDeps
 ): void {
+  const running = deps.isRunning()
+  const active = deps.activeContent()
+  const activeLabel = active.length > 20 ? `${active.slice(0, 20)}…` : active
   const template: MenuItemConstructorOptions[] = [
+    ...(running
+      ? ([{ label: `专注中：${activeLabel}`, enabled: false }] as MenuItemConstructorOptions[])
+      : []),
     {
-      label: `开始专注 ${deps.defaultMinutes} 分钟`,
-      click: () => deps.start(deps.defaultMinutes)
-    },
-    {
-      label: '自定义时长…',
-      click: () => deps.promptCustom()
+      label: '开始专注…',
+      enabled: !running,
+      click: () => deps.startFocus()
     },
     {
       label: '停止专注',
-      enabled: deps.isRunning(),
-      click: () => deps.stop()
+      enabled: running,
+      click: () => deps.stopFocus()
+    },
+    { type: 'separator' },
+    {
+      label: '导出专注记录…',
+      enabled: deps.hasFocusRecords(),
+      click: () => deps.exportFocus()
     },
     { type: 'separator' },
     {
