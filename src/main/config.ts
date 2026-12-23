@@ -3,6 +3,12 @@ import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { PET_SCALE_MAX, PET_SCALE_MIN } from '../shared/types'
 
+/** 桌宠窗口位置（左上角，DIP） */
+export interface PetPosition {
+  x: number
+  y: number
+}
+
 export interface AppConfig {
   /** 番茄钟默认时长（分钟） */
   pomodoroMinutes: number
@@ -18,6 +24,8 @@ export interface AppConfig {
   scale: number
   /** 兼容渲染：关闭 GPU 合成，缓解老显卡 / 远程桌面下的透明窗黑块（需重启） */
   compatRender: boolean
+  /** 上次关闭前的小笨狗位置；null 表示首次启动用默认初始位置 */
+  petPosition: PetPosition | null
 }
 
 const DEFAULTS: AppConfig = {
@@ -27,7 +35,8 @@ const DEFAULTS: AppConfig = {
   showState: false,
   autoLaunch: false,
   scale: 1,
-  compatRender: false
+  compatRender: false,
+  petPosition: null
 }
 
 let cache: AppConfig | null = null
@@ -35,6 +44,14 @@ let cache: AppConfig | null = null
 function clampScale(v: unknown): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) return DEFAULTS.scale
   return Math.min(Math.max(v, PET_SCALE_MIN), PET_SCALE_MAX)
+}
+
+function normalizePosition(v: unknown): PetPosition | null {
+  if (!v || typeof v !== 'object') return null
+  const p = v as Partial<Record<'x' | 'y', unknown>>
+  if (typeof p.x !== 'number' || typeof p.y !== 'number') return null
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null
+  return { x: Math.round(p.x), y: Math.round(p.y) }
 }
 
 /**
@@ -63,7 +80,8 @@ export function loadConfig(): AppConfig {
         autoLaunch: typeof raw.autoLaunch === 'boolean' ? raw.autoLaunch : DEFAULTS.autoLaunch,
         scale: clampScale(raw.scale),
         compatRender:
-          typeof raw.compatRender === 'boolean' ? raw.compatRender : DEFAULTS.compatRender
+          typeof raw.compatRender === 'boolean' ? raw.compatRender : DEFAULTS.compatRender,
+        petPosition: normalizePosition(raw.petPosition)
       }
       return cache
     }

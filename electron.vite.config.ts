@@ -22,7 +22,8 @@ export default defineConfig({
           index: resolve('src/renderer/index.html'),
           bubble: resolve('src/renderer/bubble.html'),
           prompt: resolve('src/renderer/prompt.html'),
-          apple: resolve('src/renderer/apple.html')
+          apple: resolve('src/renderer/apple.html'),
+          memo: resolve('src/renderer/memo.html')
         }
       }
     }

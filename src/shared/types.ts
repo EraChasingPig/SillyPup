@@ -167,7 +167,23 @@ export const IPC_CHANNELS = {
   /** 渲染层 → 主进程：sit_enter 末尾让苹果淡出 */
   APPLE_FADE_OUT: 'apple:fade-out',
   /** 渲染层 → 主进程：本轮结束 / 中断，立刻收起苹果 */
-  APPLE_END: 'apple:end'
+  APPLE_END: 'apple:end',
+  /** 备忘录：渲染层启动时读取初始状态（固定态 + 内容） */
+  MEMO_GET_STATE: 'memo:get-state',
+  /** 主进程 → 备忘录渲染层：固定状态 / 内容变化 */
+  MEMO_STATE: 'memo:state',
+  /** 备忘录渲染层 → 主进程：保存五项内容 */
+  MEMO_SAVE: 'memo:save',
+  /** 备忘录渲染层 → 主进程：点「固定」按钮 */
+  MEMO_PIN: 'memo:pin',
+  /** 备忘录渲染层 → 主进程：开始拖拽边框缩放 */
+  MEMO_RESIZE_START: 'memo:resize-start',
+  /** 备忘录渲染层 → 主进程：缩放过程中的光标位移 */
+  MEMO_RESIZE_MOVE: 'memo:resize-move',
+  /** 备忘录渲染层 → 主进程：结束缩放，落盘尺寸 */
+  MEMO_RESIZE_END: 'memo:resize-end',
+  /** 备忘录渲染层 → 主进程：固定态内容放不下时请求撑高窗口（目标窗口高度，DIP） */
+  MEMO_FIT_HEIGHT: 'memo:fit-height'
 } as const
 
 /** 苹果位置：底部中心坐标（屏幕 DIP） */
@@ -229,4 +245,49 @@ export interface CursorPayload {
   y: number
   workArea: Rect
 }
+
+/** 备忘录五项内容，全部为多行文本 */
+export interface MemoContent {
+  /** 现在在做的事情 */
+  doing: string
+  /** 现在的目的 */
+  purpose: string
+  /** 今日任务 */
+  today: string
+  /** 本周任务 */
+  week: string
+  /** 长期任务 */
+  long: string
+}
+
+export const EMPTY_MEMO_CONTENT: MemoContent = {
+  doing: '',
+  purpose: '',
+  today: '',
+  week: '',
+  long: ''
+}
+
+/** 备忘录窗口位置与尺寸（DIP） */
+export interface MemoBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** 下发给备忘录渲染层的状态 */
+export interface MemoState {
+  pinned: boolean
+  content: MemoContent
+}
+
+/** 备忘录尺寸下限与首次打开时的默认尺寸（DIP） */
+export const MEMO_MIN_WIDTH = 220
+export const MEMO_MIN_HEIGHT = 300
+export const MEMO_DEFAULT_WIDTH = 340
+export const MEMO_DEFAULT_HEIGHT = 520
+
+/** 拖拽边框缩放的方向 */
+export type MemoResizeEdge = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se'
 

@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { spriteSource, CANVAS_SIZE } from '../animation/SpriteSource'
 import { AnimationPlayer } from '../animation/AnimationPlayer'
 import {
+  IDLE_MOVE_CHANCE,
   PetFSM,
   STATE_CLIP,
   isHomeworkState,
-  pickDailyItem
+  pickDailyItem,
+  pickIdleMove
 } from '../fsm/machine'
 import { Locomotion, type Facing } from '../fsm/locomotion'
 import { drawFocusScene, mapToPad, padCenter, smoothHand } from './focusScene'
@@ -68,6 +70,18 @@ const SIT_APPLE_FADE_MS = 500
 const SEEK_MIN_GAIN = 10
 /** 找苹果时 jump_loop 最多串联的圈数，防止贴边时无限空跳 */
 const JUMP_MAX_CHAIN_LOOPS = 8
+/** 随机散步：每次走 1~3 个完整步行循环（约 1~3 秒） */
+const ROAM_WALK_MIN_CYCLES = 1
+const ROAM_WALK_MAX_CYCLES = 3
+/** 行走速度 110 DIP/s、每循环约 0.6 秒，缩放 1 时一圈约 66 DIP */
+const ROAM_WALK_CYCLE_DIP = 66
+/** 随机散步/跳跃前要求该方向至少还剩的空间（乘缩放），不够就换方向或放弃 */
+const ROAM_WALK_MIN_ROOM_DIP = 80
+const ROAM_JUMP_MIN_ROOM_DIP = 30
+/** 随机跳沿用整轮 3 连跳，但每跳步幅缩为现有挡位的 1/3：整轮净位移约 60（上）/ 40（下）DIP */
+const ROAM_JUMP_FACTOR = 1 / 3
+/** 离工作区边缘的安全间距，与主进程 mover / jumpMover 保持一致 */
+const ROAM_EDGE_MARGIN = 15
 /** 串联期间允许苹果横向偏移超出到达容差的余量，超出就先落地走过去 */
 const JUMP_CHAIN_DX_SLACK = 20
 /** 拖拽三段体量大、又被高频触发，预热后常驻，避免每次拖拽重新解码导致动作整体延迟 */
@@ -144,6 +158,10 @@ export default function PetCanvas(): JSX.Element {
     let loco: Locomotion | null = null
     /** 从 Idle 切进 Roam 时，交给编排器启动的朝向 */
     let pendingWalk: Facing | null = null
+    /** 随机散步进行中：目标朝向与剩余推循环数；走满后自动刹车 */
+    let roamWalking = false
+    let roamWalkDir: Facing | null = null
+    let roamWalkCyclesLeft = 0
     /** 当前 loop 已判定到的循环序号，用于数满一圈 */
     let walkCycleSeen = 0
     /** jump_loop 已判定到的循环序号与本次飞行已完成的圈数 */
@@ -222,7 +240,41 @@ export default function PetCanvas(): JSX.Element {
     }
 
     /**
-     * 待机互动掷骰：先试特殊行为，再落到日常池。
+     * 窗口所在显示器工作区在左右方向上剩余的可移动空间（DIP）。
+     * screen.availLeft / availTop 在 Chromium 里可用但未进 TS 的 DOM 类型，这里按可选读取。
+     */
+    const walkRoom = (dir: Facing): number => {
+      const scr = window.screen as Screen & { availLeft?: number }
+      const availLeft = scr.availLeft ?? 0
+      const left = availLeft + ROAM_EDGE_MARGIN
+      const right = availLeft + scr.availWidth - ROAM_EDGE_MARGIN
+      return dir === 'left' ? window.screenX - left : right - (window.screenX + window.innerWidth)
+    }
+
+    /** 窗口所在显示器工作区在上下方向上剩余的可移动空间（DIP） */
+    const jumpRoom = (dir: 'up' | 'down'): number => {
+      const scr = window.screen as Screen & { availTop?: number }
+      const availTop = scr.availTop ?? 0
+      const top = availTop + ROAM_EDGE_MARGIN
+      const bottom = availTop + scr.availHeight - ROAM_EDGE_MARGIN
+      return dir === 'up' ? window.screenY - top : bottom - (window.screenY + window.innerHeight)
+    }
+
+    /** 发起一次随机散步：记下目标朝向与循环数，走满后由渲染循环在循环边界自动刹车 */
+    const beginRoamWalk = (dir: Facing): PetEvent => {
+      const span = ROAM_WALK_MAX_CYCLES - ROAM_WALK_MIN_CYCLES + 1
+      roamWalking = true
+      roamWalkDir = dir
+      roamWalkCyclesLeft = ROAM_WALK_MIN_CYCLES + Math.floor(Math.random() * span)
+      pendingWalk = dir
+      // 起步 1.5 秒足够把掉头与刹车两段解码好
+      void spriteSource.load('walk_turn')
+      void spriteSource.load('walk_stop')
+      return { t: 'WALK_START' }
+    }
+
+    /**
+     * 待机互动掷骰：先试特殊行为，再按低概率抽随机移动（左右走 / 上下小跳），其余落到日常池。
      * 抽中整轮跳跃时直接返回 JUMP_START；抽中普通动作则只记下 clip，返回 null，
      * 由调用方继续走 IDLE_TIMEOUT / CLICK。
      */
@@ -230,6 +282,25 @@ export default function PetCanvas(): JSX.Element {
       const special = rollSpecial(now)
       if (special) return special
       const allowJump = now - lastSpecialAt >= SPECIAL_COOLDOWN_MS
+      const s = scaleRef.current
+      // 低概率随机移动：只朝空间足够的方向走/跳，移动范围限制在当前显示器工作区内
+      if (Math.random() < IDLE_MOVE_CHANCE) {
+        const move = pickIdleMove(
+          lastDailyItem,
+          allowJump,
+          (dir) => walkRoom(dir) >= ROAM_WALK_MIN_ROOM_DIP * s,
+          (dir) => jumpRoom(dir) >= ROAM_JUMP_MIN_ROOM_DIP * s
+        )
+        if (move) {
+          lastDailyItem = move
+          if (move === 'walk-left' || move === 'walk-right') {
+            return beginRoamWalk(move === 'walk-left' ? 'left' : 'right')
+          }
+          const up = move === 'jump-up'
+          const base = (up ? JUMP_STEP_UP : JUMP_STEP_DOWN) * s
+          return { t: 'JUMP_START', dir: up ? 'up' : 'down', stepDip: base * ROAM_JUMP_FACTOR }
+        }
+      }
       const item = pickDailyItem(lastDailyItem, allowJump)
       lastDailyItem = item
       if (item === 'jump') return { t: 'JUMP_START', dir: 'inPlace' }
@@ -267,6 +338,12 @@ export default function PetCanvas(): JSX.Element {
       }
       // 吃苹果动画播完，本轮找苹果才算真正结束
       if (from === 'SitEat' && to === 'Idle') endAppleRound()
+      // 离开行走状态（走满、拖拽、番茄钟等）：随机散步记录一并清空
+      if (from === 'Roam') {
+        roamWalking = false
+        roamWalkDir = null
+        roamWalkCyclesLeft = 0
+      }
       // 找苹果的思考间隙不保留行走状态；被召唤打断的散步就地停下
       if (to === 'AppleSeek') {
         seekWalk = false
@@ -626,6 +703,16 @@ export default function PetCanvas(): JSX.Element {
           const cycle = Math.floor(player.elapsedMs / duration)
           if (cycle > walkCycleSeen) {
             walkCycleSeen = cycle
+            // 随机散步：只在朝向目标方向的循环边界计数（掉头那一圈不计），
+            // 走满后先标停再通知编排器，让它在同一循环边界直接切入刹车段，不会多走一圈
+            if (roamWalking && loco.currentFacing === roamWalkDir) {
+              roamWalkCyclesLeft -= 1
+              if (roamWalkCyclesLeft <= 0) {
+                roamWalking = false
+                roamWalkDir = null
+                loco.halt()
+              }
+            }
             loco.onLoopCycle()
           }
         }

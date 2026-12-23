@@ -19,6 +19,11 @@ export interface ContextMenuDeps {
   onSummonApple: () => void
   /** 本轮找苹果是否还没结束（未结束则菜单项置灰） */
   isAppleRoundActive: () => boolean
+  /** 备忘录是否已打开 / 是否已固定（置顶穿透） */
+  memoVisible: boolean
+  memoPinned: boolean
+  setMemoVisible: (on: boolean) => void
+  setMemoPinned: (on: boolean) => void
 }
 
 /**
@@ -66,6 +71,20 @@ export function popupContextMenu(
       type: 'checkbox',
       checked: deps.showState,
       click: (item: Electron.MenuItem) => deps.setShowState(item.checked)
+    },
+    { type: 'separator' },
+    {
+      label: '备忘录',
+      type: 'checkbox',
+      checked: deps.memoVisible,
+      click: (item: Electron.MenuItem) => deps.setMemoVisible(item.checked)
+    },
+    {
+      label: '固定备忘录（置顶穿透）',
+      type: 'checkbox',
+      checked: deps.memoPinned,
+      enabled: deps.memoVisible,
+      click: (item: Electron.MenuItem) => deps.setMemoPinned(item.checked)
     },
     { type: 'separator' },
     { label: '退出', click: () => app.quit() }

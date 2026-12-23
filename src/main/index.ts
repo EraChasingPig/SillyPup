@@ -21,6 +21,7 @@ import { createMover } from './mover'
 import type { Mover } from './mover'
 import { createJumpMover } from './jumpMover'
 import type { JumpMover } from './jumpMover'
+import { MemoWindow } from './memoWindow'
 import { loadConfig, saveConfig } from './config'
 import { setupLogger, logInfo, logError, readLogTail } from './logger'
 import { applyAutoLaunch } from './autoLaunch'
@@ -30,6 +31,8 @@ import type {
   FocusState,
   HitMask,
   JumpMovePlan,
+  MemoContent,
+  MemoResizeEdge,
   MoveDirection,
   PetInputEvent
 } from '../shared/types'
@@ -74,6 +77,7 @@ if (!gotLock) {
   let mover: Mover | null = null
   let jumpMover: JumpMover | null = null
   let appleWindow: AppleWindow | null = null
+  let memoWindow: MemoWindow | null = null
   let scaleAnchor: { x: number; y: number } | null = null
 
   const maskStore = new HitMaskStore()
@@ -110,7 +114,7 @@ if (!gotLock) {
       .then((info) => logInfo('gpu', JSON.stringify(info)))
       .catch((err) => logError('gpu info failed', err))
 
-    const petWindow = createPetWindow(config.scale)
+    const petWindow = createPetWindow(config.scale, config.petPosition)
     win = petWindow
     stopTopmostWatchdog = startTopmostWatchdog(petWindow)
     const walkMover = createMover(petWindow, () => config.scale)
@@ -119,6 +123,22 @@ if (!gotLock) {
     jumpMover = verticalMover
     const apple = new AppleWindow(petWindow, () => config.scale)
     appleWindow = apple
+
+    // 备忘录独立面板：默认关闭，可在托盘与小笨狗右键菜单里打开
+    const memo = new MemoWindow()
+    memoWindow = memo
+    let refreshTrayMenu: (() => void) | null = null
+    const syncMemoMenus = (): void => {
+      refreshTrayMenu?.()
+    }
+    const setMemoVisible = (on: boolean): void => {
+      memo.setVisible(on)
+      syncMemoMenus()
+    }
+    const setMemoPinned = (on: boolean): void => {
+      memo.setPinned(on)
+      syncMemoMenus()
+    }
 
     // 诊断信息：托盘一键复制。用户反馈 bug 时即使开发者无法复现，
     // 也能从这段文本里看到系统、显示器、缩放、渲染模式与窗口位置
@@ -156,20 +176,25 @@ if (!gotLock) {
       )
       keepPetOnScreen(petWindow, config.scale)
       apple.end()
+      memo.handleDisplayChange()
       petWindow.webContents.send(IPC_CHANNELS.DISPLAY_CHANGED)
     }
     screen.on('display-added', () => handleDisplayChange('added'))
     screen.on('display-removed', () => handleDisplayChange('removed'))
     screen.on('display-metrics-changed', () => handleDisplayChange('metrics-changed'))
 
-    tray = createTray(
-      petWindow,
-      config,
-      (cmd) => {
+    const trayHandle = createTray(petWindow, config, {
+      onLocomotion: (cmd) => {
         petWindow.webContents.send(IPC_CHANNELS.LOCOMOTION, cmd)
       },
-      buildDiagnostics
-    )
+      buildDiagnostics,
+      isMemoVisible: () => memo.isShown,
+      isMemoPinned: () => memo.isPinned,
+      setMemoVisible,
+      setMemoPinned
+    })
+    tray = trayHandle.tray
+    refreshTrayMenu = trayHandle.refresh
 
     const service = new PomodoroService({
       onTick: (remainMs, running) => {
@@ -242,7 +267,11 @@ if (!gotLock) {
             broadcastFocusState()
           },
           onSummonApple: () => apple.summon(),
-          isAppleRoundActive: () => apple.isRoundActive
+          isAppleRoundActive: () => apple.isRoundActive,
+          memoVisible: memo.isShown,
+          memoPinned: memo.isPinned,
+          setMemoVisible,
+          setMemoPinned
         })
       },
       {
@@ -302,6 +331,35 @@ if (!gotLock) {
       apple.end()
     })
 
+    // 备忘录：渲染层负责文本编辑与边框缩放热区，主进程负责窗口、固定态与落盘
+    ipcMain.handle(IPC_CHANNELS.MEMO_GET_STATE, () => memo.state())
+    ipcMain.on(IPC_CHANNELS.MEMO_SAVE, (_event, content: MemoContent) => {
+      memo.saveContent(content)
+    })
+    ipcMain.on(IPC_CHANNELS.MEMO_PIN, () => {
+      memo.setPinned(true)
+      syncMemoMenus()
+    })
+    ipcMain.on(IPC_CHANNELS.MEMO_RESIZE_START, (_event, edge: MemoResizeEdge) => {
+      memo.beginResize(edge)
+    })
+    ipcMain.on(IPC_CHANNELS.MEMO_RESIZE_MOVE, (_event, delta: { dx: number; dy: number }) => {
+      if (!delta || typeof delta.dx !== 'number' || typeof delta.dy !== 'number') return
+      memo.resizeBy(delta.dx, delta.dy)
+    })
+    ipcMain.on(IPC_CHANNELS.MEMO_RESIZE_END, () => {
+      memo.endResize()
+    })
+    ipcMain.on(IPC_CHANNELS.MEMO_FIT_HEIGHT, (_event, height: number) => {
+      memo.fitPinnedHeight(height)
+    })
+
+    // 启动恢复：上次开着备忘录就按原样恢复（位置、尺寸、固定态都在 memo.json 里）
+    if (memo.enabled) {
+      memo.setVisible(true)
+      syncMemoMenus()
+    }
+
     if (process.env['ELECTRON_RENDERER_URL']) {
       petWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
     } else {
@@ -316,6 +374,12 @@ if (!gotLock) {
 
   app.on('before-quit', () => {
     logInfo('before-quit')
+    // 只在退出时记录小笨狗当前实际位置（走路/跳跃/拖拽后的最终位置），下次启动原样恢复
+    if (win && !win.isDestroyed()) {
+      const b = win.getBounds()
+      config.petPosition = { x: b.x, y: b.y }
+      saveConfig(config)
+    }
     interaction?.stop()
     stopKeyPoller?.()
     stopCursorPoller?.()
@@ -325,5 +389,6 @@ if (!gotLock) {
     pomodoro?.dispose()
     bubble.dispose()
     appleWindow?.dispose()
+    memoWindow?.dispose()
   })
 }

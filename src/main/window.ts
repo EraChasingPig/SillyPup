@@ -1,9 +1,33 @@
 import { BrowserWindow, screen, shell } from 'electron'
 import { join } from 'path'
 import { PET_BASE_SIZE, PET_SCALE_MAX, PET_SCALE_MIN } from '../shared/types'
+import type { PetPosition } from './config'
 
 function clamp(v: number, min: number, max: number): number {
   return Math.min(Math.max(v, min), max)
+}
+
+/** 首次启动或保存的位置失效时的默认初始位置 */
+const PET_INITIAL_POSITION: PetPosition = { x: 120, y: 120 }
+
+/**
+ * 解析启动位置：保存的位置必须完整落在某块显示器工作区内才采用；
+ * 拔掉外接屏、改分辨率等导致放不下时重置到初始位置，避免小狗出现在屏幕外。
+ */
+function resolveInitialPosition(saved: PetPosition | null, size: number): PetPosition {
+  if (saved) {
+    const fits = screen.getAllDisplays().some((d) => {
+      const wa = d.workArea
+      return (
+        saved.x >= wa.x &&
+        saved.y >= wa.y &&
+        saved.x + size <= wa.x + wa.width &&
+        saved.y + size <= wa.y + wa.height
+      )
+    })
+    if (fits) return saved
+  }
+  return PET_INITIAL_POSITION
 }
 
 /** 按缩放比例算出窗口边长（DIP），并夹在允许范围内 */
@@ -61,13 +85,14 @@ export function applyPetScale(
  * - focusable: false 避免点桌宠抢走当前程序焦点
  * - backgroundThrottling: false 避免窗口失焦后 rAF 降频导致动画卡死
  */
-export function createPetWindow(scale = 1): BrowserWindow {
+export function createPetWindow(scale = 1, savedPosition: PetPosition | null = null): BrowserWindow {
   const size = sizeForScale(scale)
+  const pos = resolveInitialPosition(savedPosition, size)
   const win = new BrowserWindow({
     width: size,
     height: size,
-    x: 120,
-    y: 120,
+    x: pos.x,
+    y: pos.y,
     transparent: true,
     frame: false,
     hasShadow: false,

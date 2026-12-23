@@ -20,15 +20,26 @@ function resolveTrayIconPath(): string | null {
   return candidates.find((p) => p && existsSync(p)) ?? null
 }
 
+export interface TrayHooks {
+  onLocomotion: (cmd: LocomotionCmd) => void
+  buildDiagnostics: () => string
+  /** 备忘录是否已打开 / 是否已固定（置顶穿透） */
+  isMemoVisible: () => boolean
+  isMemoPinned: () => boolean
+  setMemoVisible: (on: boolean) => void
+  setMemoPinned: (on: boolean) => void
+}
+
+export interface TrayHandle {
+  tray: Tray
+  /** 备忘录等勾选状态变化后重建托盘菜单，保证勾选状态与真实状态同步 */
+  refresh: () => void
+}
+
 /**
  * 创建托盘。桌宠无边框且 skipTaskbar，用户只能靠托盘退出。
  */
-export function createTray(
-  win: BrowserWindow,
-  config: AppConfig,
-  onLocomotion: (cmd: LocomotionCmd) => void,
-  buildDiagnostics: () => string
-): Tray {
+export function createTray(win: BrowserWindow, config: AppConfig, hooks: TrayHooks): TrayHandle {
   const iconPath = resolveTrayIconPath()
   if (!iconPath) {
     logError('tray icon not found, candidates checked', app.getAppPath(), process.resourcesPath)
@@ -39,78 +50,97 @@ export function createTray(
   const tray = new Tray(icon)
   tray.setToolTip('樱羽艾玛小笨狗')
 
-  const menu = Menu.buildFromTemplate([
-    {
-      label: '显示 / 隐藏',
-      click: () => (win.isVisible() ? win.hide() : win.show())
-    },
-    {
-      label: '始终置顶',
-      type: 'checkbox',
-      checked: true,
-      click: (item) => win.setAlwaysOnTop(item.checked)
-    },
-    {
-      label: '开机自启',
-      type: 'checkbox',
-      checked: config.autoLaunch,
-      click: (item) => {
-        config.autoLaunch = item.checked
-        saveConfig(config)
-        applyAutoLaunch(item.checked)
-      }
-    },
-    { type: 'separator' },
-    // 散步与跳跃的临时入口，后续接入喂食模式与 WASD 主动控制后移除
-    { label: '向左走', click: () => onLocomotion('walk-left') },
-    { label: '向右走', click: () => onLocomotion('walk-right') },
-    { label: '停下', click: () => onLocomotion('stop') },
-    { type: 'separator' },
-    { label: '向上跳一层', click: () => onLocomotion('jump-up') },
-    { label: '向下跳一层', click: () => onLocomotion('jump-down') },
-    { type: 'separator' },
-    {
-      label: '复制诊断信息',
-      click: () => {
-        clipboard.writeText(buildDiagnostics())
-        void dialog.showMessageBox({
-          type: 'info',
-          title: '已复制',
-          message: '诊断信息已复制到剪贴板',
-          detail: '反馈问题时直接粘贴即可，其中包含系统、显示器、缩放、显卡与最近日志。'
-        })
-      }
-    },
-    {
-      label: '兼容渲染（关闭 GPU 合成，重启生效）',
-      type: 'checkbox',
-      checked: config.compatRender,
-      click: (item) => {
-        config.compatRender = item.checked
-        saveConfig(config)
-        void dialog
-          .showMessageBox({
-            type: 'question',
-            title: '需要重启',
-            message: item.checked ? '已开启兼容渲染' : '已关闭兼容渲染',
-            detail: '该设置需要重启小笨狗后才生效。',
-            buttons: ['立即重启', '稍后'],
-            defaultId: 0,
-            cancelId: 1
+  const buildMenu = (): Menu => {
+    const memoVisible = hooks.isMemoVisible()
+    return Menu.buildFromTemplate([
+      {
+        label: '显示 / 隐藏',
+        click: () => (win.isVisible() ? win.hide() : win.show())
+      },
+      {
+        label: '始终置顶',
+        type: 'checkbox',
+        checked: win.isAlwaysOnTop(),
+        click: (item) => win.setAlwaysOnTop(item.checked)
+      },
+      {
+        label: '开机自启',
+        type: 'checkbox',
+        checked: config.autoLaunch,
+        click: (item) => {
+          config.autoLaunch = item.checked
+          saveConfig(config)
+          applyAutoLaunch(item.checked)
+        }
+      },
+      {
+        label: '备忘录',
+        type: 'checkbox',
+        checked: memoVisible,
+        click: (item) => hooks.setMemoVisible(item.checked)
+      },
+      {
+        label: '固定备忘录（置顶穿透）',
+        type: 'checkbox',
+        checked: hooks.isMemoPinned(),
+        enabled: memoVisible,
+        click: (item) => hooks.setMemoPinned(item.checked)
+      },
+      { type: 'separator' },
+      // 散步与跳跃的临时入口，后续接入喂食模式与 WASD 主动控制后移除
+      { label: '向左走', click: () => hooks.onLocomotion('walk-left') },
+      { label: '向右走', click: () => hooks.onLocomotion('walk-right') },
+      { label: '停下', click: () => hooks.onLocomotion('stop') },
+      { type: 'separator' },
+      { label: '向上跳一层', click: () => hooks.onLocomotion('jump-up') },
+      { label: '向下跳一层', click: () => hooks.onLocomotion('jump-down') },
+      { type: 'separator' },
+      {
+        label: '复制诊断信息',
+        click: () => {
+          clipboard.writeText(hooks.buildDiagnostics())
+          void dialog.showMessageBox({
+            type: 'info',
+            title: '已复制',
+            message: '诊断信息已复制到剪贴板',
+            detail: '反馈问题时直接粘贴即可，其中包含系统、显示器、缩放、显卡与最近日志。'
           })
-          .then(({ response }) => {
-            if (response !== 0) return
-            app.relaunch()
-            app.quit()
-          })
-      }
-    },
-    { type: 'separator' },
-    { label: '退出', click: () => app.quit() }
-  ])
+        }
+      },
+      {
+        label: '兼容渲染（关闭 GPU 合成，重启生效）',
+        type: 'checkbox',
+        checked: config.compatRender,
+        click: (item) => {
+          config.compatRender = item.checked
+          saveConfig(config)
+          void dialog
+            .showMessageBox({
+              type: 'question',
+              title: '需要重启',
+              message: item.checked ? '已开启兼容渲染' : '已关闭兼容渲染',
+              detail: '该设置需要重启小笨狗后才生效。',
+              buttons: ['立即重启', '稍后'],
+              defaultId: 0,
+              cancelId: 1
+            })
+            .then(({ response }) => {
+              if (response !== 0) return
+              app.relaunch()
+              app.quit()
+            })
+        }
+      },
+      { type: 'separator' },
+      { label: '退出', click: () => app.quit() }
+    ])
+  }
 
-  tray.setContextMenu(menu)
+  const refresh = (): void => {
+    tray.setContextMenu(buildMenu())
+  }
+  refresh()
   tray.on('click', () => (win.isVisible() ? win.hide() : win.show()))
 
-  return tray
+  return { tray, refresh }
 }

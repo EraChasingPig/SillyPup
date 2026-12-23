@@ -85,6 +85,41 @@ export function pickDailyItem(prev: string | null, allowJump: boolean): string {
   return list[Math.floor(Math.random() * list.length)] ?? 'action_wag'
 }
 
+/** 待机随机行为里，走动/跳跃占的概率；其余仍落到日常小动作池（低概率更安静） */
+export const IDLE_MOVE_CHANCE = 0.2
+
+/** 待机随机移动的四种条目 */
+export type IdleMove = 'walk-left' | 'walk-right' | 'jump-up' | 'jump-down'
+
+/**
+ * 随机抽一个待机移动：走合计占 60%（左右各半）、跳合计占 40%（上下各半）。
+ * canWalk / canJump 由调用方按当前屏幕剩余空间判断，走不通的方向直接剔除；
+ * allowJump=false（大动作冷却中）时不抽跳跃；尽量不与上一次重复。
+ */
+export function pickIdleMove(
+  prev: string | null,
+  allowJump: boolean,
+  canWalk: (dir: 'left' | 'right') => boolean,
+  canJump: (dir: 'up' | 'down') => boolean
+): IdleMove | null {
+  const walks: IdleMove[] = []
+  if (canWalk('left')) walks.push('walk-left')
+  if (canWalk('right')) walks.push('walk-right')
+  const jumps: IdleMove[] = []
+  if (allowJump) {
+    if (canJump('up')) jumps.push('jump-up')
+    if (canJump('down')) jumps.push('jump-down')
+  }
+  const walkWeight = walks.length > 0 ? 0.6 : 0
+  const jumpWeight = jumps.length > 0 ? 0.4 : 0
+  const total = walkWeight + jumpWeight
+  if (total === 0) return null
+  const pool = Math.random() * total < walkWeight ? walks : jumps
+  const fresh = pool.filter((m) => m !== prev)
+  const list = fresh.length > 0 ? fresh : pool
+  return list[Math.floor(Math.random() * list.length)] ?? null
+}
+
 /** 交互结束后进入冷却，冷却期的 CLICK 直接丢弃（不重放、不重置） */
 const INTERACT_COOLDOWN_MS = 800
 

@@ -8,6 +8,9 @@ import type {
   JumpMovePlan,
   KeyEventPayload,
   LocomotionCmd,
+  MemoContent,
+  MemoResizeEdge,
+  MemoState,
   MoveDirection,
   PetInputEvent,
   PomodoroTick
@@ -176,6 +179,50 @@ const api = {
   /** 渲染层 → 主进程：本轮结束 / 中断，收起苹果 */
   appleEnd: (): void => {
     ipcRenderer.send(IPC_CHANNELS.APPLE_END)
+  },
+
+  /** 备忘录：读取初始状态（固定态 + 五项内容） */
+  getMemoState: (): Promise<MemoState> => {
+    return ipcRenderer.invoke(IPC_CHANNELS.MEMO_GET_STATE) as Promise<MemoState>
+  },
+
+  /** 主进程 → 备忘录：固定状态 / 内容变化 */
+  onMemoState: (cb: (s: MemoState) => void): (() => void) => {
+    const handler = (_e: Electron.IpcRendererEvent, s: MemoState): void => cb(s)
+    ipcRenderer.on(IPC_CHANNELS.MEMO_STATE, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.MEMO_STATE, handler)
+    }
+  },
+
+  /** 备忘录 → 主进程：保存五项内容（主进程防抖落盘） */
+  memoSave: (content: MemoContent): void => {
+    ipcRenderer.send(IPC_CHANNELS.MEMO_SAVE, content)
+  },
+
+  /** 备忘录 → 主进程：点击「固定」按钮 */
+  memoPin: (): void => {
+    ipcRenderer.send(IPC_CHANNELS.MEMO_PIN)
+  },
+
+  /** 备忘录 → 主进程：开始拖拽边框缩放 */
+  memoResizeStart: (edge: MemoResizeEdge): void => {
+    ipcRenderer.send(IPC_CHANNELS.MEMO_RESIZE_START, edge)
+  },
+
+  /** 备忘录 → 主进程：缩放过程中的光标位移（DIP） */
+  memoResizeMove: (dx: number, dy: number): void => {
+    ipcRenderer.send(IPC_CHANNELS.MEMO_RESIZE_MOVE, { dx, dy })
+  },
+
+  /** 备忘录 → 主进程：结束缩放，落盘位置尺寸 */
+  memoResizeEnd: (): void => {
+    ipcRenderer.send(IPC_CHANNELS.MEMO_RESIZE_END)
+  },
+
+  /** 备忘录 → 主进程：固定态内容放不下时请求撑高窗口（目标窗口高度，DIP） */
+  memoFitHeight: (height: number): void => {
+    ipcRenderer.send(IPC_CHANNELS.MEMO_FIT_HEIGHT, height)
   }
 }
 
