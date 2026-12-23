@@ -1,0 +1,25 @@
+[package]
+name="sillypup"
+version="26.12.23-Beta.16.36"
+edition="2024"
+[dependencies]
+miniz_oxide="0.9.1"
+cpui={version="0.4.3",features=["png"]}
+windows-sys={version="0.61",features=["Win32_UI_WindowsAndMessaging","Win32_UI_Shell","Win32_Graphics_Gdi","Win32_Graphics_Dwm","Win32_UI_Input_KeyboardAndMouse","Win32_System_LibraryLoader","Win32_System_Threading","Win32_Security","Win32_System_Registry","Win32_UI_HiDpi","Win32_UI_Controls"]}
+[profile.release]
+strip=true
+opt-level="s"
+
+[features]
+lite = ["dep:image-webp"]
+lite-hd = ["lite"]
+
+[dependencies.image-webp]
+version = "0.2.5"
+optional = true
+
+[profile.lite]
+inherits = "release"
+lto = true
+codegen-units = 1
+panic = "abort"
